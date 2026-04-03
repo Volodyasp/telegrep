@@ -223,9 +223,12 @@ async def main():
             raise RuntimeError(f"Telegram: {e}. Run 'uv run python -m src.ingestion.auth'") from e
         print("OK Telegram connected")
 
-        if not await embedder.health_check():
-            raise RuntimeError(f"Ollama not reachable at {settings.ollama_url}. Run: brew install ollama && ollama pull {settings.embedding_model}")
-        print(f"OK Ollama ({settings.embedding_model})")
+        if settings.enable_embeddings:
+            if not await embedder.health_check():
+                raise RuntimeError(f"Ollama not reachable at {settings.ollama_url}. Run: brew install ollama && ollama pull {settings.embedding_model}")
+            print(f"OK Ollama ({settings.embedding_model})")
+        else:
+            print("⊘ Embeddings disabled (keyword search only)")
 
         groups = settings.groups_list
         print(f"\n── Pass 1: Sync messages ({len(groups)} groups) ──\n")
@@ -252,8 +255,11 @@ async def main():
         print(f"\n── Pass 2: Chunk messages ──\n")
         await backfill_chunks(store, settings)
 
-        print(f"\n── Pass 3: Embed chunks ──\n")
-        await backfill_embeddings(store, embedder, settings)
+        if settings.enable_embeddings:
+            print(f"\n── Pass 3: Embed chunks ──\n")
+            await backfill_embeddings(store, embedder, settings)
+        else:
+            print(f"\n── Pass 3: Skipped (embeddings disabled) ──\n")
 
         if failed == len(groups):
             print("\nFAIL: all groups failed.")

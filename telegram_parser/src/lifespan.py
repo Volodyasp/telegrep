@@ -27,14 +27,18 @@ async def lifespan(app: FastAPI):
 
     engine = build_engine(settings.database_url)
 
-    # Embedder (Ollama — runs natively on Mac, Docker calls via host.docker.internal)
-    embedder = OllamaEmbedder(
-        ollama_url=settings.ollama_url,
-        model=settings.embedding_model,
-        dimensions=settings.embedding_dimensions,
-        batch_size=settings.embedding_batch_size,
-    )
-    log.info("embedder_configured", url=settings.ollama_url, model=settings.embedding_model, dim=settings.embedding_dimensions)
+    # Embedder (optional — disabled via ENABLE_EMBEDDINGS=false)
+    embedder = None
+    if settings.enable_embeddings:
+        embedder = OllamaEmbedder(
+            ollama_url=settings.ollama_url,
+            model=settings.embedding_model,
+            dimensions=settings.embedding_dimensions,
+            batch_size=settings.embedding_batch_size,
+        )
+        log.info("embedder_configured", url=settings.ollama_url, model=settings.embedding_model, dim=settings.embedding_dimensions)
+    else:
+        log.info("embeddings_disabled", hint="keyword search only")
 
     # Retrieval
     searcher = Searcher(engine=engine, embedder=embedder, top_k_retrieval=settings.top_k_retrieval, recency_boost_scale=settings.recency_boost_scale)
@@ -87,10 +91,11 @@ async def lifespan(app: FastAPI):
         await parser.disconnect()
     except Exception:
         log.exception("shutdown_error", component="parser")
-    try:
-        await embedder.close()
-    except Exception:
-        log.exception("shutdown_error", component="embedder")
+    if embedder is not None:
+        try:
+            await embedder.close()
+        except Exception:
+            log.exception("shutdown_error", component="embedder")
     try:
         await engine.dispose()
     except Exception:

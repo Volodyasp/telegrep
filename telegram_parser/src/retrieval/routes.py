@@ -47,17 +47,19 @@ async def health(request: Request) -> HealthResponse:
         details["stats_error"] = f"failed to query stats: {e}"
         issues.append("stats")
 
-    # Check Ollama
-    try:
-        embedder = state.embedder if hasattr(state, "embedder") else None
-        if embedder:
+    # Check Ollama (skip if embeddings disabled)
+    embedder = state.embedder if hasattr(state, "embedder") else None
+    if embedder is not None:
+        try:
             ollama_ok = await embedder.health_check()
             details["ollama"] = ollama_ok
             if not ollama_ok:
                 issues.append("ollama")
-    except Exception:
-        details["ollama"] = False
-        issues.append("ollama")
+        except Exception:
+            details["ollama"] = False
+            issues.append("ollama")
+    else:
+        details["embeddings"] = "disabled"
 
     # Chunk embedding coverage
     try:

@@ -5,24 +5,29 @@ echo "════════════════════════�
 echo "  TelegramGroupParser — Start"
 echo "══════════════════════════════════════"
 
-# 1. Check Ollama
-if ! command -v ollama &>/dev/null; then
-    echo "Installing Ollama..."
-    brew install ollama
-fi
+# 1. Check Ollama (skip if ENABLE_EMBEDDINGS=false)
+ENABLE_EMBEDDINGS=$(grep -E '^ENABLE_EMBEDDINGS=' .env 2>/dev/null | cut -d= -f2 | tr '[:upper:]' '[:lower:]')
+if [ "$ENABLE_EMBEDDINGS" != "false" ]; then
+    if ! command -v ollama &>/dev/null; then
+        echo "Installing Ollama..."
+        brew install ollama
+    fi
 
-if ! brew services list | grep ollama | grep -q started; then
-    echo "Starting Ollama service..."
-    brew services start ollama
-    sleep 3
-fi
+    if ! brew services list | grep ollama | grep -q started; then
+        echo "Starting Ollama service..."
+        brew services start ollama
+        sleep 3
+    fi
 
-MODEL="qwen3-embedding:0.6b"
-if ! ollama list 2>/dev/null | grep -q "$MODEL"; then
-    echo "Pulling $MODEL..."
-    ollama pull "$MODEL"
+    MODEL="qwen3-embedding:0.6b"
+    if ! ollama list 2>/dev/null | grep -q "$MODEL"; then
+        echo "Pulling $MODEL..."
+        ollama pull "$MODEL"
+    fi
+    echo "✓ Ollama ready ($MODEL)"
+else
+    echo "⊘ Embeddings disabled (keyword search only)"
 fi
-echo "✓ Ollama ready ($MODEL)"
 
 # 2. Check Docker
 if ! docker info &>/dev/null; then

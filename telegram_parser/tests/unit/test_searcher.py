@@ -318,3 +318,41 @@ def test_fuse_rrf_recency_disabled_when_zero():
 
     results = searcher._fuse_rrf(vector, [])
     assert results[0]["chunk_id"] == 1  # Pure RRF: rank 1 beats rank 2
+
+
+@pytest.mark.asyncio
+async def test_search_keyword_only_when_no_embedder():
+    """Searcher with embedder=None should return keyword-only results."""
+    from src.retrieval.searcher import Searcher
+    from unittest.mock import MagicMock, AsyncMock, patch
+    from datetime import datetime, timezone
+
+    mock_engine = MagicMock()
+    searcher = Searcher(engine=mock_engine, embedder=None, top_k_retrieval=50, recency_boost_scale=0.0)
+
+    now = datetime.now(timezone.utc)
+    keyword_results = [
+        {"chunk_id": 1, "group_id": 1, "group_name": "g", "first_message_id": 1, "last_message_id": 1,
+         "message_count": 1, "date_from": now, "date_to": now, "text": "hello world", "score": 0.5},
+    ]
+
+    with patch.object(searcher, "_keyword_search", new_callable=AsyncMock, return_value=keyword_results):
+        from src.models import SearchRequest
+        result = await searcher.search(SearchRequest(query="hello", top_k=5))
+
+    assert len(result.results) == 1
+    assert result.results[0].text == "hello world"
+
+
+@pytest.mark.asyncio
+async def test_search_keyword_only_empty_query():
+    """Searcher with embedder=None should handle empty queries."""
+    from src.retrieval.searcher import Searcher
+    from unittest.mock import MagicMock
+
+    searcher = Searcher(engine=MagicMock(), embedder=None, top_k_retrieval=50)
+
+    from src.models import SearchRequest
+    result = await searcher.search(SearchRequest(query="   ", top_k=5))
+
+    assert len(result.results) == 0

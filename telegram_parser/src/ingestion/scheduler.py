@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import asyncio
 
 import structlog
@@ -34,7 +36,7 @@ def _id_space_progress(highest_scanned_id: int, chat_top_message_id: int | None)
 
 async def sync_group(
     group: int | str, parser: TelegramParser,
-    store: MessageStore, settings: Settings, embedder: OllamaEmbedder,
+    store: MessageStore, settings: Settings, embedder: OllamaEmbedder | None,
 ) -> None:
     """Sync a single group: fetch → preprocess → store messages → chunk → embed chunks."""
     try:
@@ -147,29 +149,30 @@ async def sync_group(
                     chunks_inserted_batch = await store.upsert_chunks(new_chunks)
                     total_chunks += chunks_inserted_batch
 
-                    # Embed new chunks (non-fatal)
-                    try:
-                        chunk_texts = [c.text for c in new_chunks]
-                        vectors = await embedder.embed_texts(chunk_texts)
+                    # Embed new chunks (non-fatal, skipped if embeddings disabled)
+                    if embedder is not None:
+                        try:
+                            chunk_texts = [c.text for c in new_chunks]
+                            vectors = await embedder.embed_texts(chunk_texts)
 
-                        # Get chunk IDs from DB (just inserted)
-                        async with store._engine.connect() as conn:
-                            from sqlalchemy import text as sa_text
-                            result = await conn.execute(
-                                sa_text("SELECT id, content_hash FROM message_chunks WHERE group_id = :gid AND content_hash = ANY(:hashes)"),
-                                {"gid": group_id, "hashes": [c.content_hash for c in new_chunks]},
-                            )
-                            hash_to_id = {r[1]: r[0] for r in result.fetchall()}
+                            # Get chunk IDs from DB (just inserted)
+                            async with store._engine.connect() as conn:
+                                from sqlalchemy import text as sa_text
+                                result = await conn.execute(
+                                    sa_text("SELECT id, content_hash FROM message_chunks WHERE group_id = :gid AND content_hash = ANY(:hashes)"),
+                                    {"gid": group_id, "hashes": [c.content_hash for c in new_chunks]},
+                                )
+                                hash_to_id = {r[1]: r[0] for r in result.fetchall()}
 
-                        embed_rows = [
-                            {"chunk_id": hash_to_id[c.content_hash], "embedding": vec, "embedding_model": settings.embedding_model}
-                            for c, vec in zip(new_chunks, vectors)
-                            if c.content_hash in hash_to_id
-                        ]
-                        embedded_batch = await store.upsert_chunk_embeddings(embed_rows)
-                        total_embedded += embedded_batch
-                    except Exception:
-                        log.warning("embedding_failed_batch", group=group_name, batch=batch_num, exc_info=True)
+                            embed_rows = [
+                                {"chunk_id": hash_to_id[c.content_hash], "embedding": vec, "embedding_model": settings.embedding_model}
+                                for c, vec in zip(new_chunks, vectors)
+                                if c.content_hash in hash_to_id
+                            ]
+                            embedded_batch = await store.upsert_chunk_embeddings(embed_rows)
+                            total_embedded += embedded_batch
+                        except Exception:
+                            log.warning("embedding_failed_batch", group=group_name, batch=batch_num, exc_info=True)
 
             db_after = await store.count_messages_for_group(group_id)
             approx_ids_past_batch = max(0, newest_id - max_id) if newest_id is not None else None
@@ -218,10 +221,12 @@ async def sync_group(
 
 
 async def embed_orphan_chunks(
-    store: MessageStore, embedder: OllamaEmbedder, settings: Settings,
+    store: MessageStore, embedder: OllamaEmbedder | None, settings: Settings,
     max_batches: int = 10,
 ) -> int:
     """Embed chunks that have no embedding (orphans from failed runs). Non-fatal."""
+    if embedder is None:
+        return 0
     total_embedded = 0
     for _ in range(max_batches):
         batch = await store.get_chunks_without_embeddings(limit=settings.embedding_batch_size)
@@ -245,7 +250,7 @@ async def embed_orphan_chunks(
 
 
 async def sync_all_groups(
-    parser: TelegramParser, store: MessageStore, settings: Settings, embedder: OllamaEmbedder,
+    parser: TelegramParser, store: MessageStore, settings: Settings, embedder: OllamaEmbedder | None,
 ) -> None:
     """Sync all groups in parallel."""
     db_before = await store.get_stats()
@@ -303,7 +308,7 @@ def _on_job_error(event):
 
 
 def build_scheduler(
-    parser: TelegramParser, store: MessageStore, settings: Settings, embedder: OllamaEmbedder,
+    parser: TelegramParser, store: MessageStore, settings: Settings, embedder: OllamaEmbedder | None,
 ) -> AsyncIOScheduler:
     scheduler = AsyncIOScheduler()
     scheduler.add_job(

@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     embedding_model: str = "qwen3-embedding:0.6b"
     embedding_dimensions: int = 1024
     embedding_batch_size: int = 256
+    enable_embeddings: bool = True
 
     # Telegram
     telegram_api_id: int

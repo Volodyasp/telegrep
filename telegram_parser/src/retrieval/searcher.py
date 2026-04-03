@@ -1,20 +1,25 @@
+from __future__ import annotations
+
 import asyncio
 import math
 import time
 from datetime import datetime, timedelta, timezone
+from typing import TYPE_CHECKING
 
 import structlog
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from src.ingestion.embedder import OllamaEmbedder
+if TYPE_CHECKING:
+    from src.ingestion.embedder import OllamaEmbedder
+
 from src.models import ContextMessage, SearchRequest, SearchResponse, SearchResult
 
 log = structlog.get_logger(__name__)
 
 
 class Searcher:
-    def __init__(self, engine: AsyncEngine, embedder: OllamaEmbedder, top_k_retrieval: int = 50, recency_boost_scale: float = 0.3) -> None:
+    def __init__(self, engine: AsyncEngine, embedder: OllamaEmbedder | None, top_k_retrieval: int = 50, recency_boost_scale: float = 0.3) -> None:
         self._engine = engine
         self._embedder = embedder
         self._default_top_k_retrieval = top_k_retrieval
@@ -27,14 +32,19 @@ class Searcher:
         if not query_text:
             return SearchResponse(query=request.query, results=[], total_retrieved=0, total_returned=0, latency_ms=0)
 
-        query_vector = await self._embedder.embed_query(query_text)
+        if self._embedder is not None:
+            query_vector = await self._embedder.embed_query(query_text)
 
-        # Run vector and keyword searches concurrently
-        vector_result, keyword_result = await asyncio.gather(
-            self._vector_search(query_vector, request),
-            self._keyword_search(query_text, request),
-            return_exceptions=True,
-        )
+            # Run vector and keyword searches concurrently
+            vector_result, keyword_result = await asyncio.gather(
+                self._vector_search(query_vector, request),
+                self._keyword_search(query_text, request),
+                return_exceptions=True,
+            )
+        else:
+            # Keyword-only mode (no embedder)
+            vector_result = []
+            keyword_result = await self._keyword_search(query_text, request)
 
         if isinstance(vector_result, BaseException):
             log.exception("vector_search_failed", query=query_text[:50], exc_info=vector_result)

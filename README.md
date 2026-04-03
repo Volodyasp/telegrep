@@ -1,6 +1,6 @@
-# telegrep
+# TelegramGroupParser
 
-Semantic search over Telegram group messages. Ingests messages from configured Telegram groups, chunks and embeds them with Ollama, stores in pgvector, and exposes hybrid search (vector + keyword with RRF fusion) through an MCP server for AI assistants or direct HTTP API.
+Semantic search over Telegram group messages via MCP (Model Context Protocol). Ingests messages from configured Telegram groups, chunks and embeds them with Ollama, stores in pgvector, and exposes hybrid search (vector + keyword with RRF fusion) through an MCP server for AI assistants or direct HTTP API.
 
 ## Architecture
 
@@ -33,14 +33,19 @@ docker compose up -d
 # SSE endpoint: http://localhost:8000/mcp/sse
 ```
 
-## API
+### macOS one-command start
 
-### HTTP Endpoints
+```bash
+./run.sh
+```
 
-- `POST /search` -- semantic search with optional date/group filters
-- `GET /health` -- service health, DB status, embedding coverage
+Handles everything automatically: installs/starts Ollama, pulls the embedding model, starts Postgres, runs migrations, authenticates Telegram (first time), backfills if DB is empty, and starts the API. Reads `ENABLE_EMBEDDINGS` from `.env`.
 
-### MCP Tools
+### Keyword-only mode (no Ollama needed)
+
+Set `ENABLE_EMBEDDINGS=false` in `.env` to run without an embedding model. Only keyword search (`keyword_search` MCP tool) will be available; semantic search is disabled. Useful for quick setup or low-resource environments.
+
+## MCP Tools
 
 | Tool | Purpose |
 |------|---------|
@@ -55,7 +60,7 @@ docker compose up -d
 | Service | Port | Notes |
 |---------|------|-------|
 | PostgreSQL (pgvector) | 5433 | Mapped from internal 5432 to avoid conflicts |
-| FastAPI + MCP | 8000 | HTTP API + MCP (StreamableHTTP at `/mcp`, SSE at `/mcp/sse`) |
+| FastAPI + MCP | 8000 | `/health`, `/search`, `/mcp` (StreamableHTTP) |
 | Ollama | 11434 | Runs natively on host, Docker uses `host.docker.internal` |
 
 ## Development
@@ -75,7 +80,7 @@ DATABASE_URL="postgresql+asyncpg://tgparser:changeme@localhost:5433/tgparser" uv
 docker compose up --build -d
 ```
 
-## Design Decisions
+## Key Design Decisions
 
 - **Ollama-only embeddings** -- no external API costs, runs locally on Apple Silicon
 - **Hybrid search with RRF** -- vector search catches meaning, keyword search catches exact terms, Reciprocal Rank Fusion merges both
