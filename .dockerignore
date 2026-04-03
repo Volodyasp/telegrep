@@ -1,0 +1,13 @@
+.venv
+.git
+.pytest_cache
+.ruff_cache
+.mypy_cache
+.claude
+.env
+*.session
+*.session-journal
+__pycache__
+docs/
+telegram_parser/tests/
+telegram_parser/sessions/
